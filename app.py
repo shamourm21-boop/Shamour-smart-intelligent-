@@ -10,8 +10,10 @@ from shredded.db import init_db
 from shredded.exercises import EXERCISE_DB, fuzzy_match
 from shredded.programs import PROGRAMS
 from shredded import tracker as t
+from shredded.whatsapp import whatsapp_bp
 
 app = Flask(__name__)
+app.register_blueprint(whatsapp_bp)
 
 
 def _bootstrap() -> None:
@@ -192,25 +194,7 @@ def api_finish_session():
     notes = data.get("notes", "")
     t.finish_session(session["id"], notes)
 
-    # Advance program
-    prog_id = session.get("program_id")
-    if prog_id:
-        with t.get_conn() as conn:
-            prog_row = conn.execute("SELECT * FROM programs WHERE id=?", (prog_id,)).fetchone()
-        if prog_row:
-            dpw   = prog_row["days_per_week"]
-            weeks = prog_row["weeks"]
-            cur_w = int(t.get_setting("current_week", "1"))
-            cur_d = int(t.get_setting("current_day",  "1"))
-            next_d = cur_d + 1
-            next_w = cur_w
-            if next_d > dpw:
-                next_d = 1
-                next_w = cur_w + 1
-            if next_w > weeks:
-                next_w = 1
-            t.set_setting("current_week", str(next_w))
-            t.set_setting("current_day",  str(next_d))
+    t.advance_program_day(session.get("program_id"))
 
     sets = t.get_sets_for_session(session["id"])
     total_vol = sum((s["weight_kg"] or 0) * (s["reps"] or 0)

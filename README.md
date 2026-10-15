@@ -107,6 +107,50 @@ python -m shredded progress --stat body-weight
 
 ---
 
+## WhatsApp Connector
+
+Log workouts by texting a WhatsApp number. The Flask app exposes a webhook for the
+official **WhatsApp Business Cloud API** (Meta).
+
+**Setup**
+
+1. In [Meta for Developers](https://developers.facebook.com/), create an app, add the
+   **WhatsApp** product, and note the **Phone number ID** and an **access token**
+   (a permanent System User token for long-term use).
+2. Run the web app somewhere reachable over HTTPS (for local testing, e.g. `ngrok http 5000`):
+
+   ```bash
+   export WHATSAPP_TOKEN=...                 # Cloud API access token
+   export WHATSAPP_PHONE_NUMBER_ID=...       # bot's phone number ID
+   export WHATSAPP_APP_SECRET=...            # App settings → Basic → App secret
+   export WHATSAPP_VERIFY_TOKEN=pick-any-secret
+   export WHATSAPP_ALLOWED_NUMBERS=447700900123   # your number, digits only; comma-separate several
+   python app.py
+   ```
+
+3. In the WhatsApp → Configuration page, set the callback URL to
+   `https://<your-host>/whatsapp/webhook`, enter the same verify token, and subscribe
+   to the **messages** field.
+4. Send `help` to the bot number from your phone.
+
+Only numbers in `WHATSAPP_ALLOWED_NUMBERS` can use the bot, and every webhook must carry
+a valid `X-Hub-Signature-256` signed with your app secret.
+
+**Commands**
+
+| Message | Does |
+|---|---|
+| `start [name]` | Start a workout (named after today's program day by default) |
+| `log bench 8x100` | 8 reps @ 100 kg |
+| `log back squat 3x5@140` | 3 sets of 5 @ 140 kg |
+| `log pull-up 10` / `log plank 60s` | Bodyweight reps / timed set |
+| `… rpe 8` / `… warmup` | Add RPE or mark as warm-up |
+| `finish [notes]` | Finish and get a summary |
+| `status`, `today`, `prs`, `history` | Current session, planned workout, records, recent sessions |
+| `weight 85.5 [bf 18]` | Log body weight / body fat |
+
+---
+
 ## Data Storage
 
 Data is stored in a local SQLite database at `~/.shredded/data.db`.  

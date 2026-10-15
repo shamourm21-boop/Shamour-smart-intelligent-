@@ -224,3 +224,24 @@ def get_today_workout(program_id: int, week: int, day: int) -> Optional[dict]:
             (program_id, week, day),
         ).fetchone()
         return dict(row) if row else None
+
+
+def advance_program_day(program_id: Optional[int]) -> None:
+    """Move the current week/day pointer forward after a finished session."""
+    if not program_id:
+        return
+    with get_conn() as conn:
+        prog_row = conn.execute("SELECT * FROM programs WHERE id=?", (program_id,)).fetchone()
+    if not prog_row:
+        return
+    dpw    = prog_row["days_per_week"]
+    weeks  = prog_row["weeks"]
+    next_w = int(get_setting("current_week", "1"))
+    next_d = int(get_setting("current_day",  "1")) + 1
+    if next_d > dpw:
+        next_d = 1
+        next_w += 1
+    if next_w > weeks:
+        next_w = 1
+    set_setting("current_week", str(next_w))
+    set_setting("current_day",  str(next_d))
