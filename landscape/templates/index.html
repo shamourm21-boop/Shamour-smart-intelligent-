@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yard Vision</title>
+<style>
+:root{--ink:#1d2b22;--soft:#5a675e;--bg:#f5f6f1;--card:#fff;--line:#d5dbd1;--green:#24603f;--tint:#e4efe6;--warn:#8a3b12}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:920px;margin:auto;padding:28px 16px 64px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 6px}
+h2{font-size:1.15rem;margin:32px 0 10px}
+h3{margin:0;font-size:1.35rem}
+p{margin:0}.soft{color:var(--soft)}
+#drop{display:block;border:2px dashed #9fb0a3;border-radius:14px;background:var(--card);padding:36px 16px;text-align:center;cursor:pointer}
+#drop.has{padding:8px;border-style:solid}
+#drop img{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:8px}
+.sr{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+*,#drop:focus-within,button:focus-visible{outline:3px solid #6aa583;outline-offset:2px}
+#styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+#styles span{display:block;height:100%;padding:12px 14px;border:2px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer}
+#styles small{display:block;color:var(--soft)}
+#styles input:checked+span{border-color:var(--green);background:var(--tint)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+label.f{font-weight:600}
+select,textarea,input[type=password]{display:block;width:100%;margin-top:4px;padding:11px;border:1px solid #aab5ab;border-radius:9px;background:#fff;color:inherit;font:inherit}
+button{font:inherit;font-weight:650;border:0;border-radius:10px;background:var(--green);color:#fff;padding:14px 22px;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+#go{width:100%;margin-top:22px;font-size:1.1rem}
+.msg{margin-top:12px;color:var(--warn);font-weight:600}
+.note{margin-top:16px;padding:12px 14px;border-radius:10px;background:#fbeedd;color:#60300f}
+.result{margin-top:28px;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.pic{margin:12px 0}.pic img{width:100%;display:block;border-radius:10px}
+.wait{padding:56px 16px;text-align:center;background:var(--tint);border-radius:10px}
+.save{display:inline-block;margin-top:8px;color:var(--green);font-weight:600}
+ul{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 24px}
+li{padding:10px 0;border-top:1px solid var(--line)}
+li small{display:block;color:var(--soft)}li .tox{color:var(--warn);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Yard Vision</h1>
+<p class="soft">Add a photo of your yard, pick a style, and see it redesigned with the plants to buy.</p>
+{% if not ai_ready %}<p class="note">AI pictures aren't switched on yet. You can still get plant lists. To turn pictures on, add a Google Gemini API key (steps are in the README).</p>{% endif %}
+<form id="form">
+<h2>1. Your photo</h2>
+<label id="drop"><input class="sr" id="file" type="file" accept="image/*"><span id="hint"><b>Take or choose a photo</b><br><span class="soft">Daylight, standing back, works best</span></span><img id="preview" alt="Your yard" hidden></label>
+<h2>2. Styles <span class="soft">(choose up to 3 to compare)</span></h2>
+<div id="styles">{% for key, s in styles.items() %}<label><input class="sr" type="checkbox" name="style" value="{{ key }}"><span><b>{{ s.emoji }} {{ s.name }}</b><small>{{ s.blurb }}</small></span></label>{% endfor %}</div>
+<h2>3. Your yard</h2>
+<div class="row">
+<label class="f">Climate (USDA zone)<select id="zone"><option value="">Not sure, show all plants</option>
+<option value="3">3: northern Minnesota, North Dakota</option><option value="4">4: Vermont, Wisconsin</option><option value="5">5: Chicago area, Iowa</option><option value="6">6: Missouri, southern Ohio</option><option value="7">7: Virginia, Oklahoma</option><option value="8">8: Dallas, Seattle</option><option value="9">9: Houston, Orlando, Sacramento</option><option value="10">10: Los Angeles, Fort Myers</option><option value="11">11: Miami Beach, Honolulu</option></select></label>
+<label class="f">Sunlight<select id="light"><option value="">Not sure</option><option value="full">Sunny most of the day</option><option value="part">Some sun, some shade</option><option value="shade">Mostly shade</option></select></label>
+</div>
+<label class="f" style="display:block;margin-top:12px">Anything else? (optional)<textarea id="notes" rows="2" maxlength="500" placeholder="Keep the big oak, add a fire pit, room for kids to play"></textarea></label>
+{% if needs_password %}<label class="f" style="display:block;margin-top:12px">Password<input type="password" id="password" autocomplete="current-password"></label>{% endif %}
+<button id="go">{{ "Design my yard" if ai_ready else "Show my plants" }}</button>
+<p id="msg" class="msg" role="alert"></p>
+</form>
+<section id="results" aria-live="polite"></section>
+</main>
+<script>
+const STYLES = {{ styles|tojson }}, AI = {{ ai_ready|tojson }};
+const $ = id => document.getElementById(id);
+let photo = null;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+
+async function loadPhoto(file) {
+  if (!file) return;
+  $('msg').textContent = '';
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    photo = c.toDataURL('image/jpeg', .88);
+    $('preview').src = photo; $('preview').hidden = false; $('hint').hidden = true; $('drop').classList.add('has');
+  } catch { $('msg').textContent = "That file couldn't be opened. Try a JPG or PNG photo."; }
+  finally { URL.revokeObjectURL(url); }
+}
+$('file').onchange = e => loadPhoto(e.target.files[0]);
+$('drop').ondragover = e => e.preventDefault();
+$('drop').ondrop = e => { e.preventDefault(); loadPhoto(e.dataTransfer.files[0]); };
+$('styles').onchange = e => {
+  if (document.querySelectorAll('[name=style]:checked').length > 3) { e.target.checked = false; $('msg').textContent = 'Choose up to 3 styles.'; }
+  else $('msg').textContent = '';
+};
+
+async function post(path, body) {
+  let r, j;
+  try { r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+  catch { throw new Error('Connection problem. Please try again.'); }
+  try { j = await r.json(); } catch { throw new Error('The server had a problem. Please try again.'); }
+  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  return j;
+}
+
+function showPlants(card, plants) {
+  if (!plants.length) { card.append(el('p', 'No plants in this style suit that climate and light. Try another style.', 'msg')); return; }
+  card.append(el('h4', 'Plants to use'));
+  if (plants.length < 3) card.append(el('p', 'Only a few plants in this style suit your climate and light, so another style may work better.', 'note'));
+  const ul = el('ul');
+  for (const p of plants) {
+    const li = el('li'); li.append(el('b', p.name), ' ', el('i', p.botanical, 'soft'));
+    li.append(el('small', `${p.type} · zones ${p.zone_min}–${p.zone_max} · ${p.water.toLowerCase()} water`), el('small', p.note));
+    if (p.toxic) li.append(el('small', 'Toxic to pets', 'tox'));
+    ul.append(li);
+  }
+  card.append(ul, el('p', 'No pet warning does not mean a plant is safe. Check with a local nursery for pets, invasive-plant rules and what grows well near you.', 'soft'));
+}
+
+async function run(style, opts) {
+  const card = el('article', '', 'result'); card.append(el('h3', `${STYLES[style].emoji} ${STYLES[style].name}`));
+  const pic = el('div', '', 'pic'); card.append(pic); $('results').append(card);
+  try {
+    const {plants} = await post('/api/plants', {style, zone: opts.zone, light: opts.light});
+    showPlants(card, plants);
+    if (!AI || !plants.length) return;
+  } catch (e) { pic.append(el('p', e.message, 'msg')); return; }
+  const attempt = async () => {
+    pic.replaceChildren(el('p', 'Drawing your new yard… this can take up to a minute or two.', 'wait'));
+    try {
+      const {image} = await post('/api/design', {...opts, style});
+      const img = el('img'); img.src = image; img.alt = `Your yard in ${STYLES[style].name} style`;
+      const a = el('a', 'Save picture', 'save'); a.href = image; a.download = `yard-${style}`;
+      pic.replaceChildren(img, a);
+    } catch (e) {
+      const b = el('button', 'Try again'); b.onclick = attempt;
+      pic.replaceChildren(el('p', e.message, 'msg'), b);
+    }
+  };
+  await attempt();
+}
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const picked = [...document.querySelectorAll('[name=style]:checked')].map(i => i.value);
+  if (AI && !photo) { $('msg').textContent = 'Add a photo of your yard first.'; return; }
+  if (!picked.length) { $('msg').textContent = 'Pick at least one style.'; return; }
+  $('msg').textContent = ''; $('go').disabled = true; $('results').replaceChildren();
+  const opts = {photo, zone: $('zone').value, light: $('light').value, notes: $('notes').value, password: $('password')?.value};
+  const jobs = picked.map(s => run(s, opts));
+  $('results').scrollIntoView({behavior: 'smooth'});
+  await Promise.all(jobs);
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>
